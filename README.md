@@ -18,16 +18,26 @@ Every push to `main` runs `npm test`, builds a static bundle into `dist/` (`npm 
 
 ## Quick start (Local Live IRCTC Proxy)
 
-Requires Node.js 18+ (zero `npm install` needed).
+Requires **Node.js 18+** (zero `npm install` needed). Running locally opens **Live IRCTC Mode** automatically so you can search any Indian Railways train (e.g. `27651`, `12952`, `12301`).
 
-```bash
-node server.js
-```
+- **Windows:** Download/clone this repo and double-click **`start.bat`**.
+- **macOS / Linux:**
+  ```bash
+  git clone https://github.com/SanatKulkarni/railchart-viewer.git
+  cd railchart-viewer
+  ./start.sh
+  ```
+- **Android (Termux):**
+  ```bash
+  pkg install git nodejs -y
+  git clone https://github.com/SanatKulkarni/railchart-viewer.git
+  cd railchart-viewer
+  node server.js
+  ```
+  Then open **http://localhost:3000** in Chrome on your phone.
 
-Then open **http://localhost:3000** in your browser.
-
-- **Demo Mode** (default): try `12952` (`NDLS`), `12301` (`HWH`), or `22436` (`NDLS`) offline.
-- **Live IRCTC Mode**: toggle **Live IRCTC** in the top bar and search any train whose chart is prepared (typically 8–10 hours before departure; final chart ~30 minutes prior).
+- **Demo Mode** is always available in the top toggle (`12952`, `12301`, `22436`) if you want to explore offline.
+- **Live IRCTC Mode** queries prepared charts (typically 8–10 hours before departure; final chart ~30 minutes prior).
 
 ## Endpoints proxied
 

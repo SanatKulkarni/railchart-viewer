@@ -1134,7 +1134,7 @@ function init() {
     state.coach = h.coach || '';
     fetchChart({ refresh: false, pushHistory: false });
   } else {
-    setMode(draft?.mode || 'demo');
+    setMode(draft?.mode || (STATIC_DEMO ? 'demo' : 'live'));
     el('input-train').value = draft?.trainNo || '12952';
     el('input-station').value = draft?.boardingStation || 'NDLS';
     el('input-date').value = draft?.jDate || formatDateOffset(0);
