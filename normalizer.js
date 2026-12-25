@@ -329,10 +329,16 @@ function findSeatGaps(route, segments, fromCode, toCode, classFilter = 'ALL') {
   };
 }
 
-module.exports = {
+const _railChartNormalizerApi = {
   BERTH_LABELS,
   normalizeTrainComposition,
   normalizeVacantBerths,
   normalizeCoachComposition,
   findSeatGaps
 };
+
+if (typeof module !== 'undefined' && module.exports) {
+  module.exports = _railChartNormalizerApi;
+} else {
+  globalThis.RailChartNormalizer = _railChartNormalizerApi;
+}

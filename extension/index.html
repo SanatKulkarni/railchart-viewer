@@ -1,0 +1,344 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>RailChart — Glitch-Free Indian Railways Reservation Chart Viewer</title>
+  <meta name="description" content="Fast, touch-safe, back-button-proof viewer for Indian Railways reservation charts, coach compositions, vacant berths, and multi-segment seat gaps." />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%231a365d' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='4' y='3' width='16' height='15' rx='3' fill='%231a365d' stroke='%231a365d'/%3E%3Cpath d='M5 10h14' stroke='%23ffffff'/%3E%3Ccircle cx='8.5' cy='14.5' r='1' fill='%23ffffff' stroke='none'/%3E%3Ccircle cx='15.5' cy='14.5' r='1' fill='%23ffffff' stroke='none'/%3E%3C/svg%3E" />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Top Header -->
+    <header class="topbar">
+      <div class="topbar-inner">
+        <a href="#" id="brand-home" class="brand" aria-label="RailChart Home">
+          <span class="brand-mark" aria-hidden="true">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+              <rect x="4" y="3" width="16" height="15" rx="3" />
+              <path d="M4 11h16" />
+              <path d="M12 3v8" />
+              <circle cx="8" cy="15" r="1" fill="currentColor" />
+              <circle cx="16" cy="15" r="1" fill="currentColor" />
+              <path d="m8 18-2 3" />
+              <path d="m16 18 2 3" />
+            </svg>
+          </span>
+          <span class="brand-text">
+            <strong>RailChart</strong>
+            <span class="brand-sub">Reservation Chart Viewer</span>
+          </span>
+        </a>
+
+        <div class="topbar-actions">
+          <div class="mode-switch" role="group" aria-label="Data source mode">
+            <button type="button" id="mode-demo" class="mode-btn is-active" data-mode="demo">Demo</button>
+            <button type="button" id="mode-live" class="mode-btn" data-mode="live">Live IRCTC</button>
+          </div>
+          <button type="button" id="theme-toggle" class="icon-btn" aria-label="Toggle dark theme" title="Toggle dark/light theme">
+            <svg id="theme-icon-sun" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="12" cy="12" r="4" />
+              <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41" />
+            </svg>
+            <svg id="theme-icon-moon" class="hidden" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" />
+            </svg>
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <main class="container">
+      <!-- Mode Notice -->
+      <div id="mode-banner" class="notice-bar" role="status">
+        <span class="notice-dot" aria-hidden="true"></span>
+        <span id="mode-banner-text">
+          <strong>Demo Mode active</strong> — exploring sample charts (<code>12952</code>, <code>12301</code>, <code>22436</code>). Switch to <strong>Live IRCTC</strong> when running locally on your home Wi-Fi or mobile network.
+        </span>
+      </div>
+
+      <!-- Optional Proxy Server URL (shown on static GitHub Pages hosting in Live IRCTC mode) -->
+      <div id="proxy-row" class="notice-bar proxy-bar hidden">
+        <label for="input-proxy-url">Local Proxy URL:</label>
+        <input
+          id="input-proxy-url"
+          type="url"
+          placeholder="e.g. http://localhost:3000"
+          autocomplete="off"
+          spellcheck="false"
+        />
+        <span class="proxy-hint">Run <code>node server.js</code> on your device — GitHub Pages cannot reach IRCTC directly (CORS / Akamai 403).</span>
+      </div>
+
+      <!-- Search Card -->
+      <section class="search-panel" aria-label="Find reservation chart">
+        <form id="chart-form" novalidate>
+          <div class="form-grid">
+            <div class="field">
+              <label for="input-train">Train Number</label>
+              <input
+                id="input-train"
+                type="text"
+                inputmode="numeric"
+                maxlength="5"
+                placeholder="e.g. 12952"
+                autocomplete="off"
+                spellcheck="false"
+                required
+              />
+            </div>
+
+            <div class="field">
+              <label for="input-station">Boarding Station Code</label>
+              <input
+                id="input-station"
+                type="text"
+                maxlength="6"
+                placeholder="e.g. NDLS"
+                autocomplete="off"
+                autocapitalize="characters"
+                spellcheck="false"
+                required
+              />
+            </div>
+
+            <div class="field">
+              <label for="input-date">Journey Date</label>
+              <input id="input-date" type="date" required />
+            </div>
+
+            <div class="field field-submit">
+              <button type="submit" id="btn-fetch" class="btn-primary">
+                <span class="btn-label">View Chart</span>
+                <span class="spinner hidden" aria-hidden="true"></span>
+              </button>
+            </div>
+          </div>
+
+          <div class="quick-row">
+            <div class="quick-group">
+              <span class="quick-label">Date:</span>
+              <button type="button" class="chip" data-date-offset="-1">Yesterday</button>
+              <button type="button" class="chip" data-date-offset="0">Today</button>
+              <button type="button" class="chip" data-date-offset="1">Tomorrow</button>
+            </div>
+
+            <div class="quick-group" id="quick-trains">
+              <span class="quick-label">Try:</span>
+              <button type="button" class="chip chip-mono" data-demo-train="12952" data-demo-stn="NDLS">12952 Rajdhani</button>
+              <button type="button" class="chip chip-mono" data-demo-train="12301" data-demo-stn="HWH">12301 HWH Raj</button>
+              <button type="button" class="chip chip-mono" data-demo-train="22436" data-demo-stn="NDLS">22436 Vande Bharat</button>
+            </div>
+          </div>
+        </form>
+
+        <!-- Recent Searches -->
+        <div id="recent-wrap" class="recent-wrap hidden">
+          <span class="quick-label">Recent:</span>
+          <div id="recent-list" class="recent-list"></div>
+          <button type="button" id="btn-clear-recent" class="link-btn">Clear</button>
+        </div>
+      </section>
+
+      <!-- Inline Error Alert (never wipes existing results!) -->
+      <div id="error-banner" class="error-banner hidden" role="alert">
+        <div class="error-content">
+          <strong id="error-title">Could not load chart</strong>
+          <p id="error-message"></p>
+        </div>
+        <div class="error-actions">
+          <button type="button" id="btn-retry" class="btn-secondary btn-sm">Retry</button>
+          <button type="button" id="btn-error-demo" class="btn-secondary btn-sm hidden">Try Demo Mode</button>
+          <button type="button" id="btn-error-dismiss" class="link-btn" aria-label="Dismiss error">Dismiss</button>
+        </div>
+      </div>
+
+      <!-- Empty / Welcome State -->
+      <section id="empty-state" class="empty-state">
+        <h2>Stable charting, zero session resets</h2>
+        <p>Every search, selected class, tab, and coach is synced to your browser history and cached locally. Press <strong>Back</strong> or refresh anytime without losing your place.</p>
+        <div class="empty-hints">
+          <div class="hint-item">
+            <strong>Back-button proof</strong>
+            <span>History API keeps every coach and filter step intact.</span>
+          </div>
+          <div class="hint-item">
+            <strong>Touch-safe controls</strong>
+            <span>Native inputs and chips instead of fragile dropdowns.</span>
+          </div>
+          <div class="hint-item">
+            <strong>Segment gap finder</strong>
+            <span>Combines partial vacant berths into full-trip paths.</span>
+          </div>
+        </div>
+      </section>
+
+      <!-- Results View -->
+      <section id="results-section" class="results-section hidden" aria-live="polite">
+        <!-- Train Summary Header -->
+        <div class="train-header">
+          <div class="train-title-block">
+            <div class="train-badges">
+              <span id="res-train-no" class="badge-mono"></span>
+              <span id="res-chart-status" class="status-tag"></span>
+              <span id="res-source-tag" class="source-tag"></span>
+            </div>
+            <h1 id="res-train-name" class="train-name"></h1>
+            <p id="res-route-meta" class="route-meta"></p>
+          </div>
+
+          <div class="train-header-right">
+            <div class="summary-metrics">
+              <div class="metric">
+                <span class="metric-val" id="metric-coaches">0</span>
+                <span class="metric-lbl">Coaches</span>
+              </div>
+              <div class="metric">
+                <span class="metric-val metric-accent" id="metric-vacant">0</span>
+                <span class="metric-lbl">Vacant Listed</span>
+              </div>
+            </div>
+            <div class="header-tools">
+              <span id="cache-info" class="cache-info"></span>
+              <button type="button" id="btn-refresh" class="btn-secondary btn-sm">Refresh Live</button>
+              <button type="button" id="btn-back-search" class="btn-secondary btn-sm">Back to Form</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- View Tabs -->
+        <div class="tabs-bar" role="tablist" aria-label="Chart views">
+          <button type="button" class="tab-btn is-active" role="tab" id="tab-overview" data-tab="overview" aria-selected="true">Coaches</button>
+          <button type="button" class="tab-btn" role="tab" id="tab-layout" data-tab="layout" aria-selected="false">Coach Layout</button>
+          <button type="button" class="tab-btn" role="tab" id="tab-vacant" data-tab="vacant" aria-selected="false">Vacant List</button>
+          <button type="button" class="tab-btn" role="tab" id="tab-gaps" data-tab="gaps" aria-selected="false">Seat Gap Finder</button>
+        </div>
+
+        <!-- Class Filter Bar -->
+        <div class="filter-bar">
+          <span class="filter-label">Class:</span>
+          <div id="class-pills" class="pill-scroll" role="group" aria-label="Filter by travel class"></div>
+        </div>
+
+        <!-- Tab: Overview -->
+        <div id="panel-overview" class="tab-panel" role="tabpanel" aria-labelledby="tab-overview">
+          <p class="panel-note">Tap any coach card to open its berth layout. Full-journey counts come from coach summary; segment vacancies appear inside each coach.</p>
+          <div id="coach-grid" class="coach-grid"></div>
+        </div>
+
+        <!-- Tab: Coach Layout -->
+        <div id="panel-layout" class="tab-panel hidden" role="tabpanel" aria-labelledby="tab-layout">
+          <div class="coach-rail-wrap">
+            <span class="filter-label">Coach:</span>
+            <div id="coach-rail" class="pill-scroll" role="group" aria-label="Select coach"></div>
+          </div>
+
+          <div class="legend-row">
+            <span class="legend-item"><i class="swatch sw-vacant"></i>Vacant (Full)</span>
+            <span class="legend-item"><i class="swatch sw-partial"></i>Vacant (Segment)</span>
+            <span class="legend-item"><i class="swatch sw-occupied"></i>Occupied</span>
+            <span id="layout-meta" class="layout-meta"></span>
+          </div>
+
+          <div id="layout-loading" class="inline-loading hidden">Loading berth layout…</div>
+          <div id="layout-content" class="layout-workspace">
+            <div id="berth-map" class="berth-map"></div>
+            <aside id="berth-inspector" class="berth-inspector" aria-label="Selected berth details">
+              <div class="inspector-empty">
+                <strong>Tap any berth</strong>
+                <p>Select a seat or berth in the coach map to inspect its berth type and vacant station segments.</p>
+              </div>
+            </aside>
+          </div>
+        </div>
+
+        <!-- Tab: Vacant List -->
+        <div id="panel-vacant" class="tab-panel hidden" role="tabpanel" aria-labelledby="tab-vacant">
+          <div class="vacant-controls">
+            <div class="field-inline">
+              <label for="filter-berth-type">Berth type:</label>
+              <select id="filter-berth-type">
+                <option value="ALL">All types</option>
+                <option value="LB">Lower (LB)</option>
+                <option value="MB">Middle (MB)</option>
+                <option value="UB">Upper (UB)</option>
+                <option value="SL">Side Lower (SL)</option>
+                <option value="SU">Side Upper (SU)</option>
+                <option value="WS">Window (WS)</option>
+                <option value="MS">Middle Seat (MS)</option>
+                <option value="AS">Aisle (AS)</option>
+              </select>
+            </div>
+            <div class="field-inline">
+              <label for="filter-station-search">Search coach/station:</label>
+              <input id="filter-station-search" type="search" placeholder="e.g. B4 or KOTA" />
+            </div>
+            <label class="checkbox-inline">
+              <input type="checkbox" id="filter-full-only" />
+              Full journey only
+            </label>
+          </div>
+
+          <div class="table-wrap">
+            <table class="data-table" id="vacant-table">
+              <thead>
+                <tr>
+                  <th>Coach</th>
+                  <th>Class</th>
+                  <th>Berth</th>
+                  <th>Type</th>
+                  <th>Vacant Segment</th>
+                  <th>Quota</th>
+                  <th></th>
+                </tr>
+              </thead>
+              <tbody id="vacant-tbody"></tbody>
+            </table>
+          </div>
+          <div id="vacant-empty" class="sub-empty hidden">No vacant berths match the selected filters.</div>
+        </div>
+
+        <!-- Tab: Seat Gap Finder -->
+        <div id="panel-gaps" class="tab-panel hidden" role="tabpanel" aria-labelledby="tab-gaps">
+          <div class="gap-form">
+            <div class="field">
+              <label for="gap-from">From Station</label>
+              <select id="gap-from"></select>
+            </div>
+            <div class="field">
+              <label for="gap-to">To Station</label>
+              <select id="gap-to"></select>
+            </div>
+            <div class="field field-submit">
+              <button type="button" id="btn-find-gaps" class="btn-primary">Find Seat Paths</button>
+            </div>
+          </div>
+
+          <div id="gap-results" class="gap-results"></div>
+        </div>
+
+        <!-- Route Strip Footer -->
+        <details class="route-drawer">
+          <summary>View full route &amp; chart timings</summary>
+          <div id="route-timeline" class="route-timeline"></div>
+        </details>
+      </section>
+    </main>
+
+    <footer class="footer">
+      <div class="container footer-inner">
+        <span>RailChart is an independent viewer — not affiliated with IRCTC or Indian Railways. Book tickets only on official IRCTC or PRS counters.</span>
+        <span>Built for calm, glitch-free browsing · Zero tracking</span>
+      </div>
+    </footer>
+  </div>
+
+  <!-- Toast feedback -->
+  <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+
+  <script src="./ext-init.js"></script>
+  <script src="./demo-bundle.js"></script>
+  <script src="./app.js"></script>
+</body>
+</html>

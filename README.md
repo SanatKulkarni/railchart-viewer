@@ -1,26 +1,37 @@
 # RailChart — Glitch-Free Indian Railways Reservation Chart Viewer
 
-A fast, zero-dependency, local-first web app for viewing Indian Railways reservation charts (`irctc.co.in/online-charts/`), coach compositions, vacant berths, and multi-segment seat-hopping paths — without session resets, back-button glitches, or fragile dropdowns.
+A fast, zero-dependency viewer for Indian Railways reservation charts (`irctc.co.in/online-charts/`), coach compositions, vacant berths, and multi-segment seat-hopping paths — without session resets, back-button glitches, or fragile dropdowns.
 
-## Why run locally?
+## Recommended: Browser Extension (No Server, No Node.js!)
 
-1. **No CORS errors** — browsers block direct client-side requests to `irctc.co.in`.
-2. **No cloud 403 blocks** — IRCTC's edge WAF blocks cloud/datacenter IPs (Vercel, AWS, GCP) with HTTP 403. Running this tiny proxy on your own laptop or phone (via Termux) sends requests straight from your home Wi-Fi or mobile IP.
-3. **No captcha, no login** — IRCTC's three online-charts endpoints are public JSON POST APIs.
+The extension runs on **your own browser's IP** and uses Manifest V3 `host_permissions` for `https://www.irctc.co.in/*`, so it talks directly to IRCTC's online-charts APIs with **zero CORS errors, zero cloud 403 blocks, and zero local server required**.
 
-## Hosted Demo (GitHub Pages via GitHub Actions)
+### Install in Chrome / Edge / Brave / Arc / Vivaldi (30 seconds)
+1. Download **[railchart-extension.zip](https://sanatkulkarni.github.io/railchart-viewer/railchart-extension.zip)** and unzip it — **or** clone this repo and use the included `extension/` folder.
+2. Open **`chrome://extensions`** (or `edge://extensions` / `brave://extensions`).
+3. Turn on **Developer mode** (top-right toggle).
+4. Click **Load unpacked** and select the extracted **`railchart-extension`** folder (or `extension/` from the repo).
+5. Click the **RailChart** icon in your toolbar — it opens straight in **Live IRCTC Mode** ready for any train (e.g. `27651`, `12952`, `12301`).
 
-Every push to `main` runs `npm test`, builds a static bundle into `dist/` (`npm run build:pages`), and deploys it to GitHub Pages via `.github/workflows/pages.yml`:
+> **Note:** On **Android**, Chromium-based browsers that support unpacked extensions (such as Kiwi Browser or Lemur) can load the exact same ZIP!
 
-- **Live UI:** `https://sanatkulkarni.github.io/railchart-viewer/`
-- **Demo Mode** runs 100% client-side with zero backend.
-- **Live IRCTC Mode** requires running `node server.js` locally on your own Wi-Fi/mobile network and entering its URL (e.g. `http://localhost:3000`) in the **Local Proxy URL** field, because browsers block direct IRCTC requests (CORS) and IRCTC's Akamai WAF blocks cloud/Actions IPs with HTTP 403.
+---
 
-## Quick start (Local Live IRCTC Proxy)
+## Live Demo (GitHub Pages via GitHub Actions)
 
-Requires **Node.js 18+** (zero `npm install` needed). Running locally opens **Live IRCTC Mode** automatically so you can search any Indian Railways train (e.g. `27651`, `12952`, `12301`).
+Every push to `main` runs `npm test`, builds both the unpacked extension (`./extension`) + downloadable ZIP (`dist/railchart-extension.zip`), and deploys the static demo site to GitHub Pages via `.github/workflows/pages.yml`:
 
-- **Windows:** Download/clone this repo and double-click **`start.bat`**.
+- **Live Demo:** `https://sanatkulkarni.github.io/railchart-viewer/`
+- **Direct Extension ZIP:** `https://sanatkulkarni.github.io/railchart-viewer/railchart-extension.zip`
+- **Demo Mode** runs 100% client-side (`12952`, `12301`, `22436`). For live charts of all trains, install the browser extension above (or run the local proxy below).
+
+---
+
+## Alternative: Local Proxy (`node server.js`)
+
+If you prefer not to install a browser extension (requires **Node.js 18+**, zero `npm install`):
+
+- **Windows:** Double-click **`start.bat`**.
 - **macOS / Linux:**
   ```bash
   git clone https://github.com/SanatKulkarni/railchart-viewer.git
@@ -36,22 +47,20 @@ Requires **Node.js 18+** (zero `npm install` needed). Running locally opens **Li
   ```
   Then open **http://localhost:3000** in Chrome on your phone.
 
-- **Demo Mode** is always available in the top toggle (`12952`, `12301`, `22436`) if you want to explore offline.
-- **Live IRCTC Mode** queries prepared charts (typically 8–10 hours before departure; final chart ~30 minutes prior).
+*(Why can't a cloud server proxy IRCTC? IRCTC's Akamai WAF blocks datacenter/cloud IPs with HTTP 403. Running either the browser extension or `server.js` on your own network uses your residential/mobile IP.)*
 
-## Endpoints proxied
+## Endpoints used
 
 - `POST https://www.irctc.co.in/online-charts/api/trainComposition`
 - `POST https://www.irctc.co.in/online-charts/api/vacantBerth`
 - `POST https://www.irctc.co.in/online-charts/api/coachComposition`
 
-Append `?debug=1` to any local `/api/*` request to inspect the raw upstream JSON alongside the normalized payload.
-
-## Run tests & static build
+## Development
 
 ```bash
-npm test
-npm run build:pages
+npm test              # run all unit, proxy, Pages, and MV3 extension tests
+npm run build:extension  # rebuild ./extension/ from shared sources
+npm run build:pages   # rebuild ./dist/ + ./dist/railchart-extension.zip
 ```
 
 ## Disclaimer

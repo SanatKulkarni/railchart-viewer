@@ -352,8 +352,94 @@ test('CORS preflight allows GitHub Pages frontend and build:pages generates vali
   assert.match(html, /\.\/demo-bundle\.js/);
   assert.match(html, /\.\/app\.js/);
   assert.ok(fs.existsSync(path.join(distDir, '.nojekyll')));
+  assert.ok(fs.existsSync(path.join(distDir, 'railchart-extension.zip')));
+  const zipBytes = fs.readFileSync(path.join(distDir, 'railchart-extension.zip'));
+  assert.equal(zipBytes.readUInt32LE(0), 0x04034b50); // valid PK zip header
   const bundle = fs.readFileSync(path.join(distDir, 'demo-bundle.js'), 'utf8');
   assert.match(bundle, /window\.RAILCHART_DEMO\s*=/);
   assert.match(bundle, /MMCT TEJAS RAJ/);
 });
+
+test('MV3 extension build is valid, CSP-safe, and background worker handles cache/dedup/errors', async () => {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const { buildExtension } = require('../scripts/build-extension');
+  const normalizer = require('../normalizer');
+  const worker = require('../extension-src/background');
+
+  const { extDir, manifest } = buildExtension();
+  assert.equal(manifest.manifest_version, 3);
+  assert.ok(manifest.host_permissions.includes('https://www.irctc.co.in/*'));
+  assert.ok(manifest.permissions.includes('declarativeNetRequest'));
+
+  // Zero inline <script> bodies inside extension/index.html (strict MV3 CSP)
+  const extHtml = fs.readFileSync(path.join(extDir, 'index.html'), 'utf8');
+  assert.match(extHtml, /\.\/ext-init\.js/);
+  assert.match(extHtml, /\.\/demo-bundle\.js/);
+  assert.match(extHtml, /\.\/app\.js/);
+  const inlineScripts = [...extHtml.matchAll(/<script(?![^>]*\bsrc=)[^>]*>([\s\S]*?)<\/script>/gi)];
+  assert.equal(inlineScripts.length, 0);
+
+  // PNG icons have valid PNG magic signature
+  for (const iconRel of Object.values(manifest.icons)) {
+    const buf = fs.readFileSync(path.join(extDir, iconRel));
+    assert.deepEqual([...buf.subarray(0, 8)], [137, 80, 78, 71, 13, 10, 26, 10]);
+  }
+
+  // Background worker validates inputs, deduplicates concurrent requests, and caches results
+  worker.cache.clear();
+  let calls = 0;
+  const mockUpstream = async (endpoint, payload) => {
+    calls++;
+    await new Promise((r) => setTimeout(r, 20));
+    if (payload.trainNo === '99999') return { error: 'Chart not prepared' };
+    if (endpoint === 'trainComposition') {
+      return {
+        trainNo: payload.trainNo,
+        trainName: 'CSMT SMVT VB SL',
+        from: 'CSMT',
+        to: 'SMVB',
+        remote: payload.boardingStation,
+        cdd: [{ coachName: 'B1', classCode: '3A', vacantBerths: 2 }]
+      };
+    }
+    if (endpoint === 'vacantBerth') {
+      return {
+        from: 'CSMT',
+        to: 'SMVB',
+        vbd: [{ coachName: 'B1', classCode: '3A', berthNumber: 7, berthCode: 'LB', from: 'CSMT', to: 'PUNE' }]
+      };
+    }
+    return { bdd: [{ berthNo: 7, berthCode: 'LB', bsd: [{ from: 'CSMT', to: 'PUNE', occupancy: false }] }] };
+  };
+
+  await assert.rejects(
+    () => worker.handleApiMessage('/api/train-composition', { trainNo: '12', jDate: '2026-12-25', boardingStation: 'CSMT' }, { upstreamPost: mockUpstream, normalizer }),
+    (err) => err.code === 'INVALID_INPUT' && err.status === 400
+  );
+
+  const concurrent = await Promise.all(
+    Array.from({ length: 4 }, () =>
+      worker.handleApiMessage('/api/train-composition', { trainNo: '27651', jDate: '2026-12-25', boardingStation: 'CSMT' }, { upstreamPost: mockUpstream, normalizer })
+    )
+  );
+  assert.equal(calls, 1);
+  assert.equal(concurrent[0].trainName, 'CSMT SMVT VB SL');
+
+  const hit = await worker.handleApiMessage('/api/train-composition', { trainNo: '27651', jDate: '2026-12-25', boardingStation: 'CSMT' }, { upstreamPost: mockUpstream, normalizer });
+  assert.equal(hit.cached, true);
+  assert.equal(calls, 1);
+
+  const vb = await worker.handleApiMessage('/api/vacant-berths', { trainNo: '27651', jDate: '2026-12-25', boardingStation: 'CSMT', cls: '3A' }, { upstreamPost: mockUpstream, normalizer });
+  assert.equal(vb.vacantBerths.length, 1);
+
+  const cc = await worker.handleApiMessage('/api/coach-composition', { trainNo: '27651', jDate: '2026-12-25', boardingStation: 'CSMT', coach: 'B1', cls: '3A' }, { upstreamPost: mockUpstream, normalizer });
+  assert.equal(cc.berths[0].status, 'vacant');
+
+  await assert.rejects(
+    () => worker.handleApiMessage('/api/train-composition', { trainNo: '99999', jDate: '2026-12-25', boardingStation: 'CSMT' }, { upstreamPost: mockUpstream, normalizer }),
+    (err) => err.code === 'CHART_NOT_PREPARED' && err.status === 404
+  );
+});
+
 

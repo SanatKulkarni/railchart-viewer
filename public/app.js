@@ -18,6 +18,14 @@ const STORAGE_THEME_KEY = 'railchart.theme.v1';
 const STORAGE_PROXY_KEY = 'railchart.proxy.v1';
 
 const STATIC_DEMO = typeof window !== 'undefined' ? window.RAILCHART_DEMO || null : null;
+const IS_EXTENSION = Boolean(
+  typeof window !== 'undefined' &&
+  window.RAILCHART_EXT &&
+  typeof chrome !== 'undefined' &&
+  chrome.runtime &&
+  typeof chrome.runtime.sendMessage === 'function'
+);
+const IS_STATIC_PAGES = Boolean(STATIC_DEMO && !IS_EXTENSION);
 
 const state = {
   mode: 'demo',
@@ -209,16 +217,25 @@ function setMode(mode) {
   const proxyRow = el('proxy-row');
   banner.classList.toggle('is-live', state.mode === 'live');
   if (proxyRow) {
-    proxyRow.classList.toggle('hidden', !(STATIC_DEMO && state.mode === 'live'));
+    proxyRow.classList.toggle('hidden', !(IS_STATIC_PAGES && state.mode === 'live'));
   }
   if (state.mode === 'live') {
-    text.innerHTML = STATIC_DEMO
-      ? '<strong>Live IRCTC Mode</strong> — hosted on GitHub Pages, so enter the URL of your local <code>node server.js</code> proxy below (browser CORS and Akamai WAF block direct IRCTC calls).'
-      : '<strong>Live IRCTC Mode active</strong> — proxying directly from your machine to <code>irctc.co.in/online-charts</code>. Charts are prepared ~8–10 hours before departure (final chart ~30 min prior).';
+    if (IS_EXTENSION) {
+      text.innerHTML =
+        '<strong>Live IRCTC Mode active (Extension)</strong> — calling <code>irctc.co.in/online-charts</code> directly from your browser IP. No local server needed. Charts appear ~8–10 hrs before departure (final chart ~30 min prior).';
+    } else if (IS_STATIC_PAGES) {
+      text.innerHTML =
+        '<strong>Live IRCTC Mode</strong> — for live charts with zero server setup, <a href="./railchart-extension.zip" download style="color:inherit;font-weight:700;text-decoration:underline;">download the Browser Extension ZIP</a>, or enter a local <code>node server.js</code> URL below.';
+    } else {
+      text.innerHTML =
+        '<strong>Live IRCTC Mode active</strong> — proxying directly from your machine to <code>irctc.co.in/online-charts</code>. Charts are prepared ~8–10 hours before departure (final chart ~30 min prior).';
+    }
   } else {
-    text.innerHTML = STATIC_DEMO
-      ? '<strong>Demo Mode active</strong> — running 100% client-side on GitHub Pages with sample charts (<code>12952</code>, <code>12301</code>, <code>22436</code>).'
-      : '<strong>Demo Mode active</strong> — exploring sample charts (<code>12952</code>, <code>12301</code>, <code>22436</code>). Switch to <strong>Live IRCTC</strong> when running locally on your home Wi-Fi or mobile network.';
+    text.innerHTML = IS_EXTENSION
+      ? '<strong>Demo Mode active</strong> — offline sample charts (<code>12952</code>, <code>12301</code>, <code>22436</code>). Switch to <strong>Live IRCTC</strong> for any real train.'
+      : IS_STATIC_PAGES
+        ? '<strong>Demo Mode active</strong> — sample charts (<code>12952</code>, <code>12301</code>, <code>22436</code>). For all live trains with no server, <a href="./railchart-extension.zip" download style="color:inherit;font-weight:700;text-decoration:underline;">install the Browser Extension</a>.'
+        : '<strong>Demo Mode active</strong> — exploring sample charts (<code>12952</code>, <code>12301</code>, <code>22436</code>). Switch to <strong>Live IRCTC</strong> when running locally on your home Wi-Fi or mobile network.';
   }
   saveDraft();
 }
@@ -271,20 +288,63 @@ function localStaticDemoApi(path, body) {
   throw new Error('Unsupported offline demo endpoint.');
 }
 
+async function sendExtensionApi(path, body, signal) {
+  if (signal?.aborted) {
+    const e = new Error('Aborted');
+    e.name = 'AbortError';
+    throw e;
+  }
+
+  return new Promise((resolve, reject) => {
+    let settled = false;
+    const onAbort = () => {
+      if (settled) return;
+      settled = true;
+      const e = new Error('Aborted');
+      e.name = 'AbortError';
+      reject(e);
+    };
+    if (signal) signal.addEventListener('abort', onAbort, { once: true });
+
+    chrome.runtime.sendMessage({ type: 'RAILCHART_API', path, body }, (response) => {
+      if (signal) signal.removeEventListener('abort', onAbort);
+      if (settled) return;
+      settled = true;
+
+      if (chrome.runtime.lastError) {
+        const err = new Error(chrome.runtime.lastError.message || 'Extension background worker unavailable.');
+        err.code = 'EXTENSION_ERROR';
+        err.status = 500;
+        return reject(err);
+      }
+      if (!response || !response.ok) {
+        const err = new Error(response?.error || 'Request failed in extension worker.');
+        err.code = response?.code || 'API_ERROR';
+        err.status = response?.status || 502;
+        return reject(err);
+      }
+      resolve(response.data);
+    });
+  });
+}
+
 async function postApi(path, body, signal) {
   if (STATIC_DEMO && body?.demo) {
     return localStaticDemoApi(path, body);
   }
-  if (STATIC_DEMO && !body?.demo && !state.proxyBase) {
+  if (IS_EXTENSION && !body?.demo) {
+    return sendExtensionApi(path, body, signal);
+  }
+  if (IS_STATIC_PAGES && !body?.demo && !state.proxyBase) {
     const err = new Error(
-      'GitHub Pages only hosts static files, and IRCTC blocks direct browser requests (CORS) and cloud IPs (Akamai 403). Enter your local node server.js URL above (e.g. http://localhost:3000), or switch back to Demo Mode.'
+      'GitHub Pages only hosts static files, and IRCTC blocks direct browser requests (CORS) and cloud IPs (Akamai 403). Download the Browser Extension ZIP (no server needed) or enter a local node server.js URL above.'
     );
     err.code = 'PROXY_REQUIRED';
     err.status = 400;
     throw err;
   }
 
-  const base = STATIC_DEMO ? state.proxyBase : '';
+  const base = IS_STATIC_PAGES ? state.proxyBase : '';
   const params = new URLSearchParams();
   for (const [k, v] of Object.entries(body || {})) {
     if (v !== undefined && v !== null && v !== '') {
@@ -1134,7 +1194,7 @@ function init() {
     state.coach = h.coach || '';
     fetchChart({ refresh: false, pushHistory: false });
   } else {
-    setMode(draft?.mode || (STATIC_DEMO ? 'demo' : 'live'));
+    setMode(draft?.mode || (IS_STATIC_PAGES ? 'demo' : 'live'));
     el('input-train').value = draft?.trainNo || '12952';
     el('input-station').value = draft?.boardingStation || 'NDLS';
     el('input-date').value = draft?.jDate || formatDateOffset(0);
