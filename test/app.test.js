@@ -1,0 +1,332 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { createServer, postIrctc, cache } = require('../server');
+const {
+  normalizeTrainComposition,
+  normalizeVacantBerths,
+  normalizeCoachComposition,
+  findSeatGaps
+} = require('../normalizer');
+
+async function withServer(options, fn) {
+  cache.clear();
+  const server = createServer(options);
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const { port } = server.address();
+  const base = `http://127.0.0.1:${port}`;
+  try {
+    await fn(base);
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+  }
+}
+
+test('normalizeTrainComposition parses CRIS shape and handles aliases', () => {
+  const raw = {
+    trainNo: '12952',
+    trainName: 'MMCT TEJAS RAJ',
+    from: 'ndls',
+    to: 'mmct',
+    remoteLocation: 'kota',
+    chartOneDate: '2026-12-25 08:55',
+    cdd: [
+      { coachName: 'A1', classCode: '2A', positionFromEngine: 1, vacantBerths: 2 },
+      { coachName: 'B1', classCode: '3A', positionFromEngine: 2, vacantBerths: 0 }
+    ]
+  };
+  const out = normalizeTrainComposition(raw, { trainNo: '12952', jDate: '2026-12-25', boardingStation: 'NDLS' });
+  assert.equal(out.trainNo, '12952');
+  assert.equal(out.from, 'NDLS');
+  assert.equal(out.to, 'MMCT');
+  assert.equal(out.remoteStation, 'KOTA');
+  assert.equal(out.chartPrepared, true);
+  assert.equal(out.totalFullVacant, 2);
+  assert.deepEqual(out.classes, ['2A', '3A']);
+});
+
+test('normalizeTrainComposition sets 404 for CHART_NOT_PREPARED and 422 for IRCTC_ERROR', () => {
+  assert.throws(
+    () => normalizeTrainComposition({ error: 'Chart not prepared' }),
+    (err) => err.code === 'CHART_NOT_PREPARED' && err.status === 404
+  );
+  assert.throws(
+    () => normalizeTrainComposition({ errorMessage: 'Invalid boarding station' }),
+    (err) => err.code === 'IRCTC_ERROR' && err.status === 422
+  );
+});
+
+test('normalizeVacantBerths infers full journey and propagates CHART_NOT_PREPARED', () => {
+  const res = normalizeVacantBerths({
+    from: 'NDLS',
+    to: 'MMCT',
+    vbd: [
+      { coachName: 'B4', classCode: '3A', berthNumber: 7, berthCode: 'SL', from: 'ndls', to: 'brc' },
+      { coachName: 'A1', classCode: '2A', berthNumber: 15, berthCode: 'LB', from: 'ndls', to: 'mmct' }
+    ]
+  });
+  assert.equal(res[0].berthLabel, 'Side Lower');
+  assert.equal(res[0].isFullJourney, false);
+  assert.equal(res[1].isFullJourney, true);
+
+  assert.throws(
+    () => normalizeVacantBerths({ errorMessage: 'Chart not prepared for this train' }),
+    (err) => err.code === 'CHART_NOT_PREPARED' && err.status === 404
+  );
+});
+
+test('normalizeCoachComposition classifies vacant, partial, and occupied berths', () => {
+  const out = normalizeCoachComposition(
+    {
+      bdd: [
+        { berthNo: 1, berthCode: 'LB', bsd: [{ from: 'A', to: 'B', occupancy: false }, { from: 'B', to: 'C', occupancy: false }] },
+        { berthNo: 2, berthCode: 'MB', bsd: [{ from: 'A', to: 'B', occupancy: true }, { from: 'B', to: 'C', occupancy: false }] },
+        { berthNo: 3, berthCode: 'UB', bsd: [{ from: 'A', to: 'B', status: 'booked' }, { from: 'B', to: 'C', occupied: true }] }
+      ]
+    },
+    { trainNo: '12952', coach: 'B1', cls: '3A' }
+  );
+  assert.equal(out.berths[0].status, 'vacant');
+  assert.equal(out.berths[1].status, 'partial');
+  assert.equal(out.berths[2].status, 'occupied');
+});
+
+test('findSeatGaps finds direct and minimal-hop same-coach paths', () => {
+  const route = [
+    { code: 'NDLS', name: 'New Delhi' },
+    { code: 'KOTA', name: 'Kota' },
+    { code: 'BRC', name: 'Vadodara' },
+    { code: 'MMCT', name: 'Mumbai Central' }
+  ];
+  const segments = [
+    { coachName: 'B4', classCode: '3A', berthNumber: 7, berthCode: 'SL', from: 'NDLS', to: 'BRC', quota: 'GN' },
+    { coachName: 'B4', classCode: '3A', berthNumber: 22, berthCode: 'LB', from: 'BRC', to: 'MMCT', quota: 'GN' },
+    { coachName: 'A1', classCode: '2A', berthNumber: 15, berthCode: 'SL', from: 'NDLS', to: 'MMCT', quota: 'CUR' }
+  ];
+  const gaps = findSeatGaps(route, segments, 'NDLS', 'MMCT', 'ALL');
+  assert.equal(gaps.direct.length, 1);
+  assert.equal(gaps.direct[0].coachName, 'A1');
+  assert.equal(gaps.seatHops.length, 1);
+  assert.equal(gaps.seatHops[0].sameCoach, true);
+  assert.equal(gaps.seatHops[0].hopCount, 2);
+});
+
+test('postIrctc handles Akamai 403 without retry, retries 502/JSON glitches, and handles timeouts', async () => {
+  // Akamai 403 -> fail immediately (1 call only)
+  let calls = 0;
+  await assert.rejects(
+    () => postIrctc('trainComposition', { trainNo: '12952' }, {
+      retries: 2,
+      retryDelayMs: 1,
+      fetchImpl: async () => {
+        calls++;
+        return new Response('<html><title>Access Denied</title>errors.edgesuite.net</html>', {
+          status: 403,
+          headers: { 'content-type': 'text/html' }
+        });
+      }
+    }),
+    (err) => err.code === 'DATACENTER_BLOCKED' && err.status === 403
+  );
+  assert.equal(calls, 1);
+
+  // HTTP 200 valid JSON mentioning "access denied" MUST NOT be misclassified as Akamai block
+  const jsonOk = await postIrctc('trainComposition', { trainNo: '12952' }, {
+    retries: 0,
+    fetchImpl: async () => new Response(JSON.stringify({ errorMessage: 'Access denied for this date' }), {
+      status: 200,
+      headers: { 'content-type': 'application/json' }
+    })
+  });
+  assert.equal(jsonOk.errorMessage, 'Access denied for this date');
+
+  // HTTP 502 -> retry -> 200 success
+  calls = 0;
+  const recovered = await postIrctc('trainComposition', { trainNo: '12952' }, {
+    retries: 2,
+    retryDelayMs: 1,
+    fetchImpl: async () => {
+      calls++;
+      if (calls === 1) return new Response('Bad Gateway', { status: 502 });
+      return new Response(JSON.stringify({ trainNo: '12952' }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' }
+      });
+    }
+  });
+  assert.equal(calls, 2);
+  assert.equal(recovered.trainNo, '12952');
+
+  // Non-JSON HTML maintenance page on HTTP 200 -> retries and fails with INVALID_JSON
+  calls = 0;
+  await assert.rejects(
+    () => postIrctc('trainComposition', { trainNo: '12952' }, {
+      retries: 1,
+      retryDelayMs: 1,
+      fetchImpl: async () => {
+        calls++;
+        return new Response('<html>Maintenance</html>', { status: 200, headers: { 'content-type': 'text/html' } });
+      }
+    }),
+    (err) => err.code === 'INVALID_JSON' && err.status === 502
+  );
+  assert.equal(calls, 2);
+
+  // AbortError timeout -> 504 UPSTREAM_TIMEOUT
+  await assert.rejects(
+    () => postIrctc('trainComposition', { trainNo: '12952' }, {
+      retries: 0,
+      timeoutMs: 25,
+      fetchImpl: async (_url, init) => new Promise((_, reject) => {
+        init.signal.addEventListener('abort', () => {
+          const e = new Error('aborted');
+          e.name = 'AbortError';
+          reject(e);
+        });
+      })
+    }),
+    (err) => err.code === 'UPSTREAM_TIMEOUT' && err.status === 504
+  );
+});
+
+test('HTTP validation, method checks, GET/POST parity, and static safety', async () => {
+  await withServer({}, async (base) => {
+    const health = await fetch(`${base}/api/health`);
+    assert.equal(health.status, 200);
+    assert.ok(health.headers.get('x-request-id'));
+    const hJson = await health.json();
+    assert.equal(hJson.ok, true);
+    assert.equal(hJson.demoTrains.length, 3);
+
+    // Wrong HTTP method -> 405 with Allow
+    const badMethod = await fetch(`${base}/api/health`, { method: 'POST' });
+    assert.equal(badMethod.status, 405);
+    assert.equal(badMethod.headers.get('allow'), 'GET, HEAD');
+
+    // Invalid calendar date (Feb 31) -> 400
+    const badDate = await fetch(`${base}/api/train-composition?trainNo=12952&jDate=2026-02-31&boardingStation=NDLS&demo=1`);
+    assert.equal(badDate.status, 400);
+
+    // Invalid class code -> 400
+    const badCls = await fetch(`${base}/api/vacant-berths?trainNo=12952&jDate=2026-12-25&boardingStation=NDLS&cls=ZZ&demo=1`);
+    assert.equal(badCls.status, 400);
+
+    // GET & POST parity on demo endpoints
+    const getTc = await fetch(`${base}/api/train-composition?trainNo=12952&jDate=2026-12-25&boardingStation=NDLS&demo=1`).then((r) => r.json());
+    const postTc = await fetch(`${base}/api/train-composition`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ trainNo: '12952', jDate: '2026-12-25', boardingStation: 'NDLS', demo: true })
+    }).then((r) => r.json());
+    assert.equal(getTc.trainName, 'MMCT TEJAS RAJ');
+    assert.equal(postTc.trainName, getTc.trainName);
+
+    const vb = await fetch(`${base}/api/vacant-berths?trainNo=12952&jDate=2026-12-25&boardingStation=NDLS&cls=3A&demo=1`).then((r) => r.json());
+    assert.ok(vb.vacantBerths.every((v) => v.classCode === '3A'));
+
+    const cc = await fetch(`${base}/api/coach-composition?trainNo=12952&jDate=2026-12-25&boardingStation=NDLS&coach=B4&cls=3A&demo=1`).then((r) => r.json());
+    assert.equal(cc.totalBerths, 72);
+
+    // Invalid JSON array body -> 400
+    const arrBody = await fetch(`${base}/api/train-composition`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: '[]'
+    });
+    assert.equal(arrBody.status, 400);
+
+    // HEAD static file returns 200 with empty body
+    const headHtml = await fetch(`${base}/`, { method: 'HEAD' });
+    assert.equal(headHtml.status, 200);
+    assert.equal((await headHtml.text()), '');
+
+    // Unknown API route -> 404 JSON
+    const missingApi = await fetch(`${base}/api/does-not-exist`);
+    assert.equal(missingApi.status, 404);
+    assert.equal((await missingApi.json()).code, 'NOT_FOUND');
+
+    // Malformed percent encoding -> 400
+    const badUri = await fetch(`${base}/%E0%A4%A`);
+    assert.equal(badUri.status, 400);
+  });
+});
+
+test('Live proxy caching, refresh bypass, debug isolation, in-flight dedup, and 404 chart-not-prepared', async () => {
+  let upstreamCalls = 0;
+  const mockUpstream = async (endpoint, payload) => {
+    upstreamCalls++;
+    await new Promise((r) => setTimeout(r, 25));
+    if (payload.trainNo === '99999') {
+      return { error: 'Chart not prepared' };
+    }
+    if (endpoint === 'trainComposition') {
+      return {
+        trainNo: payload.trainNo,
+        trainName: 'MOCK EXPRESS',
+        from: 'NDLS',
+        to: 'MMCT',
+        remote: payload.boardingStation,
+        cdd: [{ coachName: 'B1', classCode: '3A', vacantBerths: 3 }]
+      };
+    }
+    if (endpoint === 'vacantBerth') {
+      return {
+        from: 'NDLS',
+        to: 'MMCT',
+        vbd: [{ coachName: 'B1', classCode: '3A', berthNumber: 7, berthCode: 'LB', from: payload.remoteStation, to: 'MMCT' }]
+      };
+    }
+    return {
+      bdd: [{ berthNo: 7, berthCode: 'LB', bsd: [{ from: 'NDLS', to: 'MMCT', occupancy: false }] }]
+    };
+  };
+
+  await withServer({ upstreamPost: mockUpstream }, async (base) => {
+    // 5 concurrent identical requests -> only 1 upstream call (deduplicated!)
+    const concurrent = await Promise.all(
+      Array.from({ length: 5 }, () =>
+        fetch(`${base}/api/train-composition?trainNo=12951&jDate=2026-12-25&boardingStation=NDLS`).then(async (r) => ({
+          cacheHdr: r.headers.get('x-cache'),
+          body: await r.json()
+        }))
+      )
+    );
+    assert.equal(upstreamCalls, 1);
+    const cachedTimestamps = new Set(concurrent.map((x) => x.body.cachedAt));
+    assert.equal(cachedTimestamps.size, 1);
+
+    // Subsequent call hits cache (still 1 upstream call)
+    const hitRes = await fetch(`${base}/api/train-composition?trainNo=12951&jDate=2026-12-25&boardingStation=NDLS`);
+    assert.equal(hitRes.headers.get('x-cache'), 'HIT');
+    assert.equal((await hitRes.json())._raw, undefined);
+    assert.equal(upstreamCalls, 1);
+
+    // debug=1 bypasses cache and includes _raw WITHOUT polluting normal cache
+    const dbgRes = await fetch(`${base}/api/train-composition?trainNo=12951&jDate=2026-12-25&boardingStation=NDLS&debug=1`);
+    assert.equal(dbgRes.headers.get('x-cache'), 'BYPASS');
+    assert.ok((await dbgRes.json())._raw);
+    assert.equal(upstreamCalls, 2);
+
+    const stillClean = await fetch(`${base}/api/train-composition?trainNo=12951&jDate=2026-12-25&boardingStation=NDLS`).then((r) => r.json());
+    assert.equal(stillClean._raw, undefined);
+    assert.equal(upstreamCalls, 2);
+
+    // refresh=1 bypasses cache
+    const refRes = await fetch(`${base}/api/train-composition?trainNo=12951&jDate=2026-12-25&boardingStation=NDLS&refresh=1`);
+    assert.equal(refRes.headers.get('x-cache'), 'MISS');
+    assert.equal(upstreamCalls, 3);
+
+    // vacant-berths cache key includes remoteStation
+    const vb1 = await fetch(`${base}/api/vacant-berths?trainNo=12951&jDate=2026-12-25&boardingStation=NDLS&remoteStation=NDLS&cls=3A`).then((r) => r.json());
+    const vb2 = await fetch(`${base}/api/vacant-berths?trainNo=12951&jDate=2026-12-25&boardingStation=NDLS&remoteStation=KOTA&cls=3A`).then((r) => r.json());
+    assert.equal(vb1.vacantBerths[0].from, 'NDLS');
+    assert.equal(vb2.vacantBerths[0].from, 'KOTA');
+    assert.equal(upstreamCalls, 5);
+
+    // Chart not prepared -> HTTP 404 (not 500!)
+    const notPrep = await fetch(`${base}/api/train-composition?trainNo=99999&jDate=2026-12-25&boardingStation=NDLS`);
+    assert.equal(notPrep.status, 404);
+    assert.equal((await notPrep.json()).code, 'CHART_NOT_PREPARED');
+  });
+});
