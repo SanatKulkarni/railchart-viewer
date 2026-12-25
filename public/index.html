@@ -58,6 +58,19 @@
         </span>
       </div>
 
+      <!-- Optional Proxy Server URL (shown on static GitHub Pages hosting in Live IRCTC mode) -->
+      <div id="proxy-row" class="notice-bar proxy-bar hidden">
+        <label for="input-proxy-url">Local Proxy URL:</label>
+        <input
+          id="input-proxy-url"
+          type="url"
+          placeholder="e.g. http://localhost:3000"
+          autocomplete="off"
+          spellcheck="false"
+        />
+        <span class="proxy-hint">Run <code>node server.js</code> on your device — GitHub Pages cannot reach IRCTC directly (CORS / Akamai 403).</span>
+      </div>
+
       <!-- Search Card -->
       <section class="search-panel" aria-label="Find reservation chart">
         <form id="chart-form" novalidate>

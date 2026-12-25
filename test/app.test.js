@@ -330,3 +330,30 @@ test('Live proxy caching, refresh bypass, debug isolation, in-flight dedup, and 
     assert.equal((await notPrep.json()).code, 'CHART_NOT_PREPARED');
   });
 });
+
+test('CORS preflight allows GitHub Pages frontend and build:pages generates valid static bundle', async () => {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const { build } = require('../scripts/build-pages');
+
+  await withServer({}, async (base) => {
+    const preflight = await fetch(`${base}/api/train-composition`, { method: 'OPTIONS' });
+    assert.equal(preflight.status, 204);
+    assert.equal(preflight.headers.get('access-control-allow-origin'), '*');
+    assert.match(preflight.headers.get('access-control-allow-methods') || '', /GET/);
+
+    const health = await fetch(`${base}/api/health`);
+    assert.equal(health.headers.get('access-control-allow-origin'), '*');
+  });
+
+  const { distDir } = build();
+  const html = fs.readFileSync(path.join(distDir, 'index.html'), 'utf8');
+  assert.match(html, /\.\/styles\.css/);
+  assert.match(html, /\.\/demo-bundle\.js/);
+  assert.match(html, /\.\/app\.js/);
+  assert.ok(fs.existsSync(path.join(distDir, '.nojekyll')));
+  const bundle = fs.readFileSync(path.join(distDir, 'demo-bundle.js'), 'utf8');
+  assert.match(bundle, /window\.RAILCHART_DEMO\s*=/);
+  assert.match(bundle, /MMCT TEJAS RAJ/);
+});
+

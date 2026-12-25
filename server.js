@@ -238,6 +238,10 @@ function sendJson(res, status, payload, extraHeaders = {}, method = 'GET') {
   res.writeHead(status, {
     'Content-Type': 'application/json; charset=utf-8',
     'Cache-Control': 'no-store',
+    'Access-Control-Allow-Origin': '*',
+    'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+    'Access-Control-Allow-Headers': 'Content-Type',
+    'Access-Control-Expose-Headers': 'X-Cache, X-Request-Id',
     ...extraHeaders
   });
   res.end(method === 'HEAD' ? undefined : body);
@@ -338,6 +342,18 @@ function createServer({ upstreamPost = postIrctc, logger = null } = {}) {
     });
 
     try {
+      // CORS preflight for static GitHub Pages frontend calling a local proxy
+      if (pathname.startsWith('/api/') && req.method === 'OPTIONS') {
+        res.writeHead(204, {
+          'Access-Control-Allow-Origin': '*',
+          'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+          'Access-Control-Allow-Headers': 'Content-Type',
+          'Access-Control-Max-Age': '86400'
+        });
+        res.end();
+        return;
+      }
+
       // /api/health
       if (pathname === '/api/health') {
         if (req.method !== 'GET' && req.method !== 'HEAD') {

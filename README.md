@@ -8,7 +8,15 @@ A fast, zero-dependency, local-first web app for viewing Indian Railways reserva
 2. **No cloud 403 blocks** — IRCTC's edge WAF blocks cloud/datacenter IPs (Vercel, AWS, GCP) with HTTP 403. Running this tiny proxy on your own laptop or phone (via Termux) sends requests straight from your home Wi-Fi or mobile IP.
 3. **No captcha, no login** — IRCTC's three online-charts endpoints are public JSON POST APIs.
 
-## Quick start
+## Hosted Demo (GitHub Pages via GitHub Actions)
+
+Every push to `main` runs `npm test`, builds a static bundle into `dist/` (`npm run build:pages`), and deploys it to GitHub Pages via `.github/workflows/pages.yml`:
+
+- **Live UI:** `https://sanatkulkarni.github.io/railchart-viewer/`
+- **Demo Mode** runs 100% client-side with zero backend.
+- **Live IRCTC Mode** requires running `node server.js` locally on your own Wi-Fi/mobile network and entering its URL (e.g. `http://localhost:3000`) in the **Local Proxy URL** field, because browsers block direct IRCTC requests (CORS) and IRCTC's Akamai WAF blocks cloud/Actions IPs with HTTP 403.
+
+## Quick start (Local Live IRCTC Proxy)
 
 Requires Node.js 18+ (zero `npm install` needed).
 
@@ -29,10 +37,11 @@ Then open **http://localhost:3000** in your browser.
 
 Append `?debug=1` to any local `/api/*` request to inspect the raw upstream JSON alongside the normalized payload.
 
-## Run tests
+## Run tests & static build
 
 ```bash
 npm test
+npm run build:pages
 ```
 
 ## Disclaimer

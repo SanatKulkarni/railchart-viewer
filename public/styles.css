@@ -257,6 +257,37 @@ main.container {
   background: var(--vacant);
 }
 
+.proxy-bar {
+  flex-wrap: wrap;
+  gap: 8px 12px;
+}
+
+.proxy-bar label {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text);
+  white-space: nowrap;
+}
+
+.proxy-bar input {
+  flex: 1 1 220px;
+  min-width: 180px;
+  height: 34px;
+  padding: 0 10px;
+  font: inherit;
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  color: var(--text);
+  background: var(--bg);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+}
+
+.proxy-hint {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
 /* Search Panel */
 .search-panel {
   background: var(--surface);

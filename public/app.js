@@ -15,6 +15,9 @@
 const STORAGE_RECENT_KEY = 'railchart.recent.v1';
 const STORAGE_DRAFT_KEY = 'railchart.draft.v1';
 const STORAGE_THEME_KEY = 'railchart.theme.v1';
+const STORAGE_PROXY_KEY = 'railchart.proxy.v1';
+
+const STATIC_DEMO = typeof window !== 'undefined' ? window.RAILCHART_DEMO || null : null;
 
 const state = {
   mode: 'demo',
@@ -24,6 +27,7 @@ const state = {
   cls: 'ALL',
   tab: 'overview',
   coach: '',
+  proxyBase: '',
   chart: null,
   vacantBerths: [],
   coachLayouts: new Map(),
@@ -143,6 +147,20 @@ function loadDraft() {
   }
 }
 
+function loadProxyBase() {
+  try {
+    return (localStorage.getItem(STORAGE_PROXY_KEY) || '').trim().replace(/\/+$/, '');
+  } catch {
+    return '';
+  }
+}
+
+function saveProxyBase(val) {
+  const clean = String(val || '').trim().replace(/\/+$/, '');
+  state.proxyBase = clean;
+  try { localStorage.setItem(STORAGE_PROXY_KEY, clean); } catch {}
+}
+
 function getRecents() {
   try {
     const raw = localStorage.getItem(STORAGE_RECENT_KEY);
@@ -188,13 +206,19 @@ function setMode(mode) {
   el('mode-live').classList.toggle('is-active', state.mode === 'live');
   const banner = el('mode-banner');
   const text = el('mode-banner-text');
+  const proxyRow = el('proxy-row');
   banner.classList.toggle('is-live', state.mode === 'live');
+  if (proxyRow) {
+    proxyRow.classList.toggle('hidden', !(STATIC_DEMO && state.mode === 'live'));
+  }
   if (state.mode === 'live') {
-    text.innerHTML =
-      '<strong>Live IRCTC Mode active</strong> — proxying directly from your machine to <code>irctc.co.in/online-charts</code>. Charts are prepared ~8–10 hours before departure (final chart ~30 min prior).';
+    text.innerHTML = STATIC_DEMO
+      ? '<strong>Live IRCTC Mode</strong> — hosted on GitHub Pages, so enter the URL of your local <code>node server.js</code> proxy below (browser CORS and Akamai WAF block direct IRCTC calls).'
+      : '<strong>Live IRCTC Mode active</strong> — proxying directly from your machine to <code>irctc.co.in/online-charts</code>. Charts are prepared ~8–10 hours before departure (final chart ~30 min prior).';
   } else {
-    text.innerHTML =
-      '<strong>Demo Mode active</strong> — exploring sample charts (<code>12952</code>, <code>12301</code>, <code>22436</code>). Switch to <strong>Live IRCTC</strong> when running locally on your home Wi-Fi or mobile network.';
+    text.innerHTML = STATIC_DEMO
+      ? '<strong>Demo Mode active</strong> — running 100% client-side on GitHub Pages with sample charts (<code>12952</code>, <code>12301</code>, <code>22436</code>).'
+      : '<strong>Demo Mode active</strong> — exploring sample charts (<code>12952</code>, <code>12301</code>, <code>22436</code>). Switch to <strong>Live IRCTC</strong> when running locally on your home Wi-Fi or mobile network.';
   }
   saveDraft();
 }
@@ -218,14 +242,56 @@ function setLoading(loading) {
 }
 
 /* ---------------- API Helpers ---------------- */
+function localStaticDemoApi(path, body) {
+  if (path === '/api/train-composition') {
+    const train = STATIC_DEMO.trains?.[body.trainNo];
+    if (!train) {
+      const err = new Error(`Train ${body.trainNo} is not in the offline demo catalog. Try 12952, 12301, or 22436 — or connect a local proxy in Live mode.`);
+      err.code = 'DEMO_TRAIN_NOT_FOUND';
+      err.status = 404;
+      throw err;
+    }
+    const classes = Array.from(new Set(train.coaches.map((c) => c.classCode)));
+    const totalFullVacant = train.coaches.reduce((acc, c) => acc + c.vacantBerths, 0);
+    const boardingStation = train.route.some((r) => r.code === body.boardingStation)
+      ? body.boardingStation
+      : train.boardingStation;
+    return { ...train, boardingStation, classes, totalFullVacant, demo: true, cached: false, cachedAt: new Date().toISOString() };
+  }
+  if (path === '/api/coach-composition') {
+    const layout = STATIC_DEMO.layouts?.[body.trainNo]?.[body.coach];
+    if (!layout) {
+      const err = new Error('Demo coach not found.');
+      err.code = 'DEMO_COACH_NOT_FOUND';
+      err.status = 404;
+      throw err;
+    }
+    return { ...layout, cached: false, cachedAt: new Date().toISOString() };
+  }
+  throw new Error('Unsupported offline demo endpoint.');
+}
+
 async function postApi(path, body, signal) {
+  if (STATIC_DEMO && body?.demo) {
+    return localStaticDemoApi(path, body);
+  }
+  if (STATIC_DEMO && !body?.demo && !state.proxyBase) {
+    const err = new Error(
+      'GitHub Pages only hosts static files, and IRCTC blocks direct browser requests (CORS) and cloud IPs (Akamai 403). Enter your local node server.js URL above (e.g. http://localhost:3000), or switch back to Demo Mode.'
+    );
+    err.code = 'PROXY_REQUIRED';
+    err.status = 400;
+    throw err;
+  }
+
+  const base = STATIC_DEMO ? state.proxyBase : '';
   const params = new URLSearchParams();
   for (const [k, v] of Object.entries(body || {})) {
     if (v !== undefined && v !== null && v !== '') {
       params.set(k, typeof v === 'boolean' ? (v ? '1' : '0') : String(v));
     }
   }
-  const url = `${path}?${params.toString()}`;
+  const url = `${base}${path}?${params.toString()}`;
   const res = await fetch(url, { method: 'GET', signal });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
@@ -1047,6 +1113,13 @@ function init() {
   initTheme();
   renderRecents();
   bindEvents();
+
+  state.proxyBase = loadProxyBase();
+  const proxyInput = el('input-proxy-url');
+  if (proxyInput) {
+    proxyInput.value = state.proxyBase;
+    proxyInput.addEventListener('input', (e) => saveProxyBase(e.target.value));
+  }
 
   const h = readHashState();
   const draft = loadDraft();
