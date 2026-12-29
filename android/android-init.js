@@ -80,41 +80,53 @@
     return isHtml && (/access denied/i.test(text) || /errors\.edgesuite\.net/i.test(text));
   }
 
+  function formatDiag(res) {
+    const parts = [];
+    if (res?.transport) parts.push(res.transport);
+    if (res?.phase) parts.push(res.phase);
+    if (typeof res?.elapsedMs === 'number' && res.elapsedMs > 0) {
+      parts.push(`${(res.elapsedMs / 1000).toFixed(1)}s`);
+    }
+    return parts.length ? ` (${parts.join(' · ')})` : '';
+  }
+
   async function postIrctc(endpoint, payload, signal) {
-    const retries = 2;
+    const retries = 1;
     let lastError;
 
     for (let attempt = 0; attempt <= retries; attempt++) {
       try {
         const res = await nativePost(endpoint, payload, signal);
+        const diag = formatDiag(res);
         if (res.code === 'UPSTREAM_TIMEOUT') {
-          lastError = makeError(res.error || 'Request to IRCTC timed out.', 504, 'UPSTREAM_TIMEOUT');
+          // Do not stack multiple long timeouts automatically — surface cleanly so user can tap Retry
+          throw makeError(`${res.error || 'Request to IRCTC timed out.'}${diag}`, 504, 'UPSTREAM_TIMEOUT');
         } else if (res.code === 'NETWORK_ERROR') {
-          lastError = makeError(res.error || 'Network error contacting IRCTC.', 502, 'NETWORK_ERROR');
+          lastError = makeError(`${res.error || 'Network error contacting IRCTC.'}${diag}`, 502, 'NETWORK_ERROR');
         } else if (isAkamaiBlock(res.status, res.contentType, res.body)) {
           throw makeError(
-            'IRCTC blocked this request with HTTP 403 (Access Denied). Try turning off any VPN/Private DNS and retry on mobile data or home Wi-Fi.',
+            `IRCTC blocked this request with HTTP 403 (Access Denied). Try turning off any VPN/Private DNS and retry on mobile data or home Wi-Fi.${diag}`,
             403,
             'DATACENTER_BLOCKED'
           );
         } else if (res.status < 200 || res.status >= 300) {
-          lastError = makeError(`IRCTC responded with HTTP ${res.status}.`, res.status >= 500 ? 502 : res.status, 'UPSTREAM_HTTP_ERROR');
+          lastError = makeError(`IRCTC responded with HTTP ${res.status}.${diag}`, res.status >= 500 ? 502 : res.status, 'UPSTREAM_HTTP_ERROR');
           if (res.status < 500) throw lastError;
         } else {
           try {
             return JSON.parse(res.body || '{}');
           } catch {
-            lastError = makeError('IRCTC returned non-JSON content (maintenance or temporary glitch).', 502, 'INVALID_JSON');
+            lastError = makeError(`IRCTC returned non-JSON content (maintenance or temporary glitch).${diag}`, 502, 'INVALID_JSON');
           }
         }
       } catch (err) {
-        if (err.name === 'AbortError' || err.code === 'DATACENTER_BLOCKED') throw err;
+        if (err.name === 'AbortError' || err.code === 'DATACENTER_BLOCKED' || err.code === 'UPSTREAM_TIMEOUT') throw err;
         if (err.code === 'UPSTREAM_HTTP_ERROR' && err.status < 500) throw err;
         lastError = err;
       }
 
       if (attempt < retries) {
-        await new Promise((r) => setTimeout(r, 400 * (attempt + 1)));
+        await new Promise((r) => setTimeout(r, 500 * (attempt + 1)));
       }
     }
 

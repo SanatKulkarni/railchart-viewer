@@ -551,6 +551,22 @@ test('Android WebView JS bridge handles validation, cache, dedup, retries, and A
     (err) => err.code === 'CHART_NOT_PREPARED' && err.status === 404
   );
   assert.equal(nativeCalls, 2);
+
+  // UPSTREAM_TIMEOUT does not stack retries and preserves transport/phase diagnostics
+  nativeCalls = 0;
+  responder = () => ({
+    status: 504,
+    code: 'UPSTREAM_TIMEOUT',
+    error: 'IRCTC did not respond within 18.0s.',
+    transport: 'webview',
+    phase: 'fetch',
+    elapsedMs: 18042
+  });
+  await assert.rejects(
+    () => sandbox.RailChartNativeApi('/api/train-composition', { trainNo: '22436', jDate: '2026-12-25', boardingStation: 'NDLS' }),
+    (err) => err.code === 'UPSTREAM_TIMEOUT' && err.status === 504 && /webview · fetch · 18\.0s/.test(err.message)
+  );
+  assert.equal(nativeCalls, 1);
 });
 
 

@@ -428,14 +428,22 @@ async function fetchChart({ refresh = false, pushHistory = true } = {}) {
     }
 
     const timeLabel = chart.cachedAt ? new Date(chart.cachedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '';
-    state.lastCachedInfo = chart.cached ? `Cached · ${timeLabel}` : `Fetched · ${timeLabel}`;
+    const baseCachedInfo = chart.cached ? `Cached · ${timeLabel}` : `Fetched · ${timeLabel}`;
+    state.lastCachedInfo = demo ? baseCachedInfo : `${baseCachedInfo} · Loading vacant list…`;
+    state.vacantBerths = demo && Array.isArray(chart.vacantSegments) ? chart.vacantSegments : [];
 
-    // Fetch vacant berths for train
-    if (demo) {
-      state.vacantBerths = Array.isArray(chart.vacantSegments) ? chart.vacantSegments : [];
-    } else {
+    pushRecent({ trainNo, boardingStation, jDate, mode: state.mode });
+    renderAll();
+    if (pushHistory) writeHashState(false);
+
+    if (state.tab === 'layout' && state.coach) {
+      loadCoachLayout(state.coach, { refresh });
+    }
+
+    // Load live vacant berths without blocking initial chart render
+    if (!demo) {
       const classes = chart.classes?.length ? chart.classes : ['ALL'];
-      const results = await Promise.allSettled(
+      Promise.allSettled(
         classes.map((cls) =>
           postApi(
             '/api/vacant-berths',
@@ -453,32 +461,38 @@ async function fetchChart({ refresh = false, pushHistory = true } = {}) {
             controller.signal
           )
         )
-      );
-      const merged = [];
-      for (const r of results) {
-        if (r.status === 'fulfilled' && Array.isArray(r.value.vacantBerths)) {
-          merged.push(...r.value.vacantBerths);
+      ).then((results) => {
+        if (controller.signal.aborted || state.chart !== chart) return;
+        const merged = [];
+        for (const r of results) {
+          if (r.status === 'fulfilled' && Array.isArray(r.value.vacantBerths)) {
+            merged.push(...r.value.vacantBerths);
+          }
         }
-      }
-      state.vacantBerths = merged;
-    }
-
-    pushRecent({ trainNo, boardingStation, jDate, mode: state.mode });
-    renderAll();
-    if (pushHistory) writeHashState(false);
-
-    if (state.tab === 'layout' && state.coach) {
-      await loadCoachLayout(state.coach, { refresh });
+        const failedCount = results.filter((r) => r.status === 'rejected').length;
+        state.vacantBerths = merged;
+        state.lastCachedInfo = failedCount > 0 && merged.length === 0
+          ? `${baseCachedInfo} · Vacant list unavailable`
+          : baseCachedInfo;
+        el('metric-vacant').textContent = String(getFilteredVacant().length);
+        el('cache-info').textContent = state.lastCachedInfo;
+        renderClassPills();
+        renderVacantTable();
+        populateGapStations();
+      });
     }
   } catch (err) {
     if (err.name === 'AbortError') return;
     const isBlocked = err.code === 'DATACENTER_BLOCKED';
     const isNotPrepared = err.code === 'CHART_NOT_PREPARED';
+    const isTimeout = err.code === 'UPSTREAM_TIMEOUT';
     const title = isBlocked
       ? 'IRCTC blocked this server IP'
       : isNotPrepared
         ? 'Chart not prepared yet'
-        : 'Unable to load reservation chart';
+        : isTimeout
+          ? 'IRCTC request timed out'
+          : 'Unable to load reservation chart';
     showError(title, err.message, { allowDemoSwitch: isBlocked || state.mode === 'live' });
   } finally {
     if (state.activeAbort === controller) {
