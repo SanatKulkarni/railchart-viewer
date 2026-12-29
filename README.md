@@ -2,38 +2,42 @@
 
 A fast, zero-dependency viewer for Indian Railways reservation charts (`irctc.co.in/online-charts/`), coach compositions, vacant berths, and multi-segment seat-hopping paths — without session resets, back-button glitches, or fragile dropdowns.
 
-## Recommended: Browser Extension (No Server, No Node.js!)
+## Download & Use Live (No Server Required!)
 
-The extension runs on **your own browser's IP** and uses Manifest V3 `host_permissions` for `https://www.irctc.co.in/*`, so it talks directly to IRCTC's online-charts APIs with **zero CORS errors, zero cloud 403 blocks, and zero local server required**.
+Both the **Android APK** and **Browser Extension** call IRCTC directly from **your own phone or laptop IP** — zero CORS errors, zero Akamai datacenter `403` blocks, zero Termux, zero Node.js.
 
-### Install in Chrome / Edge / Brave / Arc / Vivaldi (30 seconds)
-1. Download **[railchart-extension.zip](https://sanatkulkarni.github.io/railchart-viewer/railchart-extension.zip)** and unzip it — **or** clone this repo and use the included `extension/` folder.
+### Android App (`~66 KB` APK — Android 7.0+)
+1. Download **[railchart.apk](https://sanatkulkarni.github.io/railchart-viewer/railchart.apk)** on your Android phone.
+2. Tap it to install (allow **Install unknown apps** for your browser once when prompted).
+3. Open **RailChart** — defaults straight to **Live IRCTC Mode** (uses native `HttpsURLConnection` with `INTERNET`-only permission; no tracking, no ads).
+4. Hardware Back button steps cleanly through tabs and coaches without resetting your session.
+
+### Desktop Browser Extension (Chrome / Edge / Brave / Arc / Vivaldi)
+1. Download and unzip **[railchart-extension.zip](https://sanatkulkarni.github.io/railchart-viewer/railchart-extension.zip)** — **or** use the `extension/` folder from this repo.
 2. Open **`chrome://extensions`** (or `edge://extensions` / `brave://extensions`).
 3. Turn on **Developer mode** (top-right toggle).
-4. Click **Load unpacked** and select the extracted **`railchart-extension`** folder (or `extension/` from the repo).
-5. Click the **RailChart** icon in your toolbar — it opens straight in **Live IRCTC Mode** ready for any train (e.g. `27651`, `12952`, `12301`).
+4. Click **Load unpacked** and select the extracted **`railchart-extension`** folder.
+5. Click the **RailChart** icon in your toolbar — opens straight in **Live IRCTC Mode**.
 
-> **Note:** On **Android**, Chromium-based browsers that support unpacked extensions (such as Kiwi Browser or Lemur) can load the exact same ZIP!
+*(On Android, Kiwi Browser and Lemur Browser can also load `railchart-extension.zip`.)*
 
 ---
 
-## Live Demo (GitHub Pages via GitHub Actions)
+## Live Demo (Installable PWA on GitHub Pages)
 
-Every push to `main` runs `npm test`, builds both the unpacked extension (`./extension`) + downloadable ZIP (`dist/railchart-extension.zip`), and deploys the static demo site to GitHub Pages via `.github/workflows/pages.yml`:
+Every push to `main` runs `npm test`, builds the **Android APK** (`android/build/railchart.apk`), **extension** (`./extension` + `dist/railchart-extension.zip`), and deploys to GitHub Pages via `.github/workflows/pages.yml`:
 
-- **Live Demo (Installable PWA):** `https://sanatkulkarni.github.io/railchart-viewer/`
-- **Direct Extension ZIP:** `https://sanatkulkarni.github.io/railchart-viewer/railchart-extension.zip`
-- **Install on phone:** Open the Live Demo URL in Chrome (Android) or Safari (iOS) → tap **Install app** / **Add to Home Screen** for a full-screen offline-ready app icon.
-- **Important live-data note:** Because a PWA still runs inside a regular browser (without extension `host_permissions`), GitHub Pages cannot fetch `irctc.co.in` directly (CORS) and cloud servers are blocked by Akamai `403`. For live charts on mobile:
-  - **Android (no server):** Install `railchart-extension.zip` inside Kiwi or Lemur Browser.
-  - **Android (Termux + PWA):** Run `node server.js` in Termux and open/install `http://localhost:3000`.
-  - **Demo Mode** (`12952`, `12301`, `22436`) works 100% offline inside the PWA.
+- **Live Demo (PWA):** `https://sanatkulkarni.github.io/railchart-viewer/`
+- **Android APK:** `https://sanatkulkarni.github.io/railchart-viewer/railchart.apk`
+- **Browser Extension ZIP:** `https://sanatkulkarni.github.io/railchart-viewer/railchart-extension.zip`
+
+*(Note: A regular PWA runs inside the browser sandbox without extension `host_permissions` or native networking, so the hosted GitHub Pages demo works offline in Demo Mode (`12952`, `12301`, `22436`) while live charts use the Android APK, browser extension, or local proxy below.)*
 
 ---
 
 ## Alternative: Local Proxy (`node server.js`)
 
-If you prefer not to install a browser extension (requires **Node.js 18+**, zero `npm install`):
+If you prefer a local Node.js server (requires **Node.js 18+**, zero `npm install`):
 
 - **Windows:** Double-click **`start.bat`**.
 - **macOS / Linux:**
@@ -51,8 +55,6 @@ If you prefer not to install a browser extension (requires **Node.js 18+**, zero
   ```
   Then open **http://localhost:3000** in Chrome on your phone.
 
-*(Why can't a cloud server proxy IRCTC? IRCTC's Akamai WAF blocks datacenter/cloud IPs with HTTP 403. Running either the browser extension or `server.js` on your own network uses your residential/mobile IP.)*
-
 ## Endpoints used
 
 - `POST https://www.irctc.co.in/online-charts/api/trainComposition`
@@ -62,9 +64,10 @@ If you prefer not to install a browser extension (requires **Node.js 18+**, zero
 ## Development
 
 ```bash
-npm test              # run all unit, proxy, Pages, and MV3 extension tests
-npm run build:extension  # rebuild ./extension/ from shared sources
-npm run build:pages   # rebuild ./dist/ + ./dist/railchart-extension.zip
+npm test                 # run all unit, proxy, PWA, extension, and Android bridge tests
+npm run build:extension  # rebuild ./extension/
+npm run build:android    # build & sign ./android/build/railchart.apk (~66 KB)
+npm run build:pages      # rebuild ./dist/ (+ extension ZIP, and railchart.apk if built)
 ```
 
 ## Disclaimer

@@ -458,4 +458,100 @@ test('MV3 extension build is valid, CSP-safe, and background worker handles cach
   );
 });
 
+test('Android WebView JS bridge handles validation, cache, dedup, retries, and Akamai 403', async () => {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const vm = require('node:vm');
+  const normalizer = require('../normalizer');
+
+  let nativeCalls = 0;
+  let responder = () => ({ status: 200, contentType: 'application/json', body: '{}' });
+
+  const sandbox = {
+    console,
+    setTimeout,
+    clearTimeout,
+    Date,
+    Math,
+    JSON,
+    Map,
+    Set,
+    Array,
+    Object,
+    String,
+    Number,
+    Boolean,
+    RegExp,
+    Error,
+    Promise,
+    RailChartNormalizer: normalizer,
+    RailChartAndroid: {
+      postIrctc(requestId, endpoint, payloadJson) {
+        nativeCalls++;
+        const reply = responder(endpoint, JSON.parse(payloadJson));
+        setTimeout(() => sandbox.__railchartNativeResolve(requestId, JSON.stringify(reply)), 5);
+      }
+    }
+  };
+  sandbox.window = sandbox;
+  sandbox.globalThis = sandbox;
+
+  const code = fs.readFileSync(path.join(__dirname, '..', 'android', 'android-init.js'), 'utf8');
+  vm.runInNewContext(code, sandbox, { filename: 'android-init.js' });
+  assert.equal(sandbox.RAILCHART_ANDROID, true);
+
+  // Invalid train number rejected before hitting native bridge
+  await assert.rejects(
+    () => sandbox.RailChartNativeApi('/api/train-composition', { trainNo: '99', jDate: '2026-12-25', boardingStation: 'CSMT' }),
+    (err) => err.code === 'INVALID_INPUT' && err.status === 400
+  );
+  assert.equal(nativeCalls, 0);
+
+  // Concurrent requests deduplicated + normalized
+  responder = (_endpoint, payload) => ({
+    status: 200,
+    contentType: 'application/json',
+    body: JSON.stringify({
+      trainNo: payload.trainNo,
+      trainName: 'CSMT SMVT VB SL',
+      from: 'CSMT',
+      to: 'SMVB',
+      cdd: [{ coachName: 'B1', classCode: '3A', vacantBerths: 2 }]
+    })
+  });
+  const batch = await Promise.all([
+    sandbox.RailChartNativeApi('/api/train-composition', { trainNo: '27651', jDate: '2026-12-25', boardingStation: 'CSMT' }),
+    sandbox.RailChartNativeApi('/api/train-composition', { trainNo: '27651', jDate: '2026-12-25', boardingStation: 'CSMT' }),
+    sandbox.RailChartNativeApi('/api/train-composition', { trainNo: '27651', jDate: '2026-12-25', boardingStation: 'CSMT' })
+  ]);
+  assert.equal(nativeCalls, 1);
+  assert.equal(batch[0].trainName, 'CSMT SMVT VB SL');
+
+  // Cached hit
+  const hit = await sandbox.RailChartNativeApi('/api/train-composition', { trainNo: '27651', jDate: '2026-12-25', boardingStation: 'CSMT' });
+  assert.equal(hit.cached, true);
+  assert.equal(nativeCalls, 1);
+
+  // Akamai 403 fails fast without retry
+  nativeCalls = 0;
+  responder = () => ({ status: 403, contentType: 'text/html', body: '<html>Access Denied errors.edgesuite.net</html>' });
+  await assert.rejects(
+    () => sandbox.RailChartNativeApi('/api/train-composition', { trainNo: '12952', jDate: '2026-12-25', boardingStation: 'NDLS' }),
+    (err) => err.code === 'DATACENTER_BLOCKED' && err.status === 403
+  );
+  assert.equal(nativeCalls, 1);
+
+  // Transient 502 retries and recovers
+  nativeCalls = 0;
+  responder = () => (nativeCalls === 1
+    ? { status: 502, contentType: 'text/plain', body: 'Bad Gateway' }
+    : { status: 200, contentType: 'application/json', body: JSON.stringify({ error: 'Chart not prepared' }) });
+  await assert.rejects(
+    () => sandbox.RailChartNativeApi('/api/train-composition', { trainNo: '12301', jDate: '2026-12-25', boardingStation: 'HWH' }),
+    (err) => err.code === 'CHART_NOT_PREPARED' && err.status === 404
+  );
+  assert.equal(nativeCalls, 2);
+});
+
+
 

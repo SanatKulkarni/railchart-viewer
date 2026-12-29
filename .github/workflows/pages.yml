@@ -26,8 +26,17 @@ jobs:
         with:
           node-version: "22"
 
+      - name: Setup Java 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: "temurin"
+          java-version: "21"
+
       - name: Run tests
         run: npm test
+
+      - name: Build Android APK
+        run: npm run build:android
 
       - name: Build static Pages bundle
         run: npm run build:pages

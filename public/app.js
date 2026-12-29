@@ -25,7 +25,12 @@ const IS_EXTENSION = Boolean(
   chrome.runtime &&
   typeof chrome.runtime.sendMessage === 'function'
 );
-const IS_STATIC_PAGES = Boolean(STATIC_DEMO && !IS_EXTENSION);
+const IS_ANDROID_APP = Boolean(
+  typeof window !== 'undefined' &&
+  window.RAILCHART_ANDROID &&
+  typeof window.RailChartNativeApi === 'function'
+);
+const IS_STATIC_PAGES = Boolean(STATIC_DEMO && !IS_EXTENSION && !IS_ANDROID_APP);
 
 const state = {
   mode: 'demo',
@@ -220,22 +225,27 @@ function setMode(mode) {
     proxyRow.classList.toggle('hidden', !(IS_STATIC_PAGES && state.mode === 'live'));
   }
   if (state.mode === 'live') {
-    if (IS_EXTENSION) {
+    if (IS_ANDROID_APP) {
+      text.innerHTML =
+        '<strong>Live IRCTC Mode active (Android App)</strong> — calling <code>irctc.co.in/online-charts</code> directly from your phone. No server needed. Charts appear ~8–10 hrs before departure (final chart ~30 min prior).';
+    } else if (IS_EXTENSION) {
       text.innerHTML =
         '<strong>Live IRCTC Mode active (Extension)</strong> — calling <code>irctc.co.in/online-charts</code> directly from your browser IP. No local server needed. Charts appear ~8–10 hrs before departure (final chart ~30 min prior).';
     } else if (IS_STATIC_PAGES) {
       text.innerHTML =
-        '<strong>Live IRCTC Mode</strong> — for live charts with zero server setup, <a href="./railchart-extension.zip" download style="color:inherit;font-weight:700;text-decoration:underline;">download the Browser Extension ZIP</a>, or enter a local <code>node server.js</code> URL below.';
+        '<strong>Live IRCTC Mode</strong> — for live charts with zero server setup, download the <a href="./railchart.apk" download style="color:inherit;font-weight:700;text-decoration:underline;">Android APK</a> or <a href="./railchart-extension.zip" download style="color:inherit;font-weight:700;text-decoration:underline;">Browser Extension ZIP</a>, or enter a local <code>node server.js</code> URL below.';
     } else {
       text.innerHTML =
         '<strong>Live IRCTC Mode active</strong> — proxying directly from your machine to <code>irctc.co.in/online-charts</code>. Charts are prepared ~8–10 hours before departure (final chart ~30 min prior).';
     }
   } else {
-    text.innerHTML = IS_EXTENSION
+    text.innerHTML = IS_ANDROID_APP
       ? '<strong>Demo Mode active</strong> — offline sample charts (<code>12952</code>, <code>12301</code>, <code>22436</code>). Switch to <strong>Live IRCTC</strong> for any real train.'
-      : IS_STATIC_PAGES
-        ? '<strong>Demo Mode active</strong> — sample charts (<code>12952</code>, <code>12301</code>, <code>22436</code>). For all live trains with no server, <a href="./railchart-extension.zip" download style="color:inherit;font-weight:700;text-decoration:underline;">install the Browser Extension</a>.'
-        : '<strong>Demo Mode active</strong> — exploring sample charts (<code>12952</code>, <code>12301</code>, <code>22436</code>). Switch to <strong>Live IRCTC</strong> when running locally on your home Wi-Fi or mobile network.';
+      : IS_EXTENSION
+        ? '<strong>Demo Mode active</strong> — offline sample charts (<code>12952</code>, <code>12301</code>, <code>22436</code>). Switch to <strong>Live IRCTC</strong> for any real train.'
+        : IS_STATIC_PAGES
+          ? '<strong>Demo Mode active</strong> — sample charts (<code>12952</code>, <code>12301</code>, <code>22436</code>). For live trains with no server: <a href="./railchart.apk" download style="color:inherit;font-weight:700;text-decoration:underline;">Android APK</a> · <a href="./railchart-extension.zip" download style="color:inherit;font-weight:700;text-decoration:underline;">Extension ZIP</a>.'
+          : '<strong>Demo Mode active</strong> — exploring sample charts (<code>12952</code>, <code>12301</code>, <code>22436</code>). Switch to <strong>Live IRCTC</strong> when running locally on your home Wi-Fi or mobile network.';
   }
   saveDraft();
 }
@@ -331,6 +341,9 @@ async function sendExtensionApi(path, body, signal) {
 async function postApi(path, body, signal) {
   if (STATIC_DEMO && body?.demo) {
     return localStaticDemoApi(path, body);
+  }
+  if (IS_ANDROID_APP && !body?.demo) {
+    return window.RailChartNativeApi(path, body, signal);
   }
   if (IS_EXTENSION && !body?.demo) {
     return sendExtensionApi(path, body, signal);
@@ -1202,6 +1215,7 @@ function init() {
 
   if (
     !IS_EXTENSION &&
+    !IS_ANDROID_APP &&
     typeof navigator !== 'undefined' &&
     'serviceWorker' in navigator &&
     (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')

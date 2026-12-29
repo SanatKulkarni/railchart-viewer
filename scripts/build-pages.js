@@ -134,6 +134,12 @@ function build() {
   const zipBuf = createZipBuffer(listFilesRecursive(extDir));
   fs.writeFileSync(path.join(DIST_DIR, 'railchart-extension.zip'), zipBuf);
 
+  // Include built Android APK if available
+  const apkSrc = path.join(ROOT, 'android', 'build', 'railchart.apk');
+  if (fs.existsSync(apkSrc)) {
+    fs.copyFileSync(apkSrc, path.join(DIST_DIR, 'railchart.apk'));
+  }
+
   // Sanity check that every referenced asset exists in dist/
   for (const file of [
     'index.html',

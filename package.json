@@ -8,6 +8,7 @@
     "start": "node server.js",
     "test": "node --test test/app.test.js",
     "build:extension": "node scripts/build-extension.js",
+    "build:android": "node scripts/build-android.js",
     "build:pages": "node scripts/build-pages.js"
   },
   "engines": {
