@@ -349,15 +349,30 @@ test('CORS preflight allows GitHub Pages frontend and build:pages generates vali
   const { distDir } = build();
   const html = fs.readFileSync(path.join(distDir, 'index.html'), 'utf8');
   assert.match(html, /\.\/styles\.css/);
+  assert.match(html, /\.\/manifest\.webmanifest/);
+  assert.match(html, /\.\/icons\/apple-touch-icon\.png/);
   assert.match(html, /\.\/demo-bundle\.js/);
   assert.match(html, /\.\/app\.js/);
   assert.ok(fs.existsSync(path.join(distDir, '.nojekyll')));
+  assert.ok(fs.existsSync(path.join(distDir, 'sw.js')));
+  const pwaManifest = JSON.parse(fs.readFileSync(path.join(distDir, 'manifest.webmanifest'), 'utf8'));
+  assert.equal(pwaManifest.display, 'standalone');
+  for (const icon of pwaManifest.icons) {
+    const buf = fs.readFileSync(path.join(distDir, icon.src.replace(/^\.\//, '')));
+    assert.deepEqual([...buf.subarray(0, 8)], [137, 80, 78, 71, 13, 10, 26, 10]);
+  }
   assert.ok(fs.existsSync(path.join(distDir, 'railchart-extension.zip')));
   const zipBytes = fs.readFileSync(path.join(distDir, 'railchart-extension.zip'));
   assert.equal(zipBytes.readUInt32LE(0), 0x04034b50); // valid PK zip header
   const bundle = fs.readFileSync(path.join(distDir, 'demo-bundle.js'), 'utf8');
   assert.match(bundle, /window\.RAILCHART_DEMO\s*=/);
   assert.match(bundle, /MMCT TEJAS RAJ/);
+
+  await withServer({}, async (base) => {
+    const manifestRes = await fetch(`${base}/manifest.webmanifest`);
+    assert.equal(manifestRes.status, 200);
+    assert.match(manifestRes.headers.get('content-type') || '', /application\/manifest\+json/);
+  });
 });
 
 test('MV3 extension build is valid, CSP-safe, and background worker handles cache/dedup/errors', async () => {
@@ -372,11 +387,12 @@ test('MV3 extension build is valid, CSP-safe, and background worker handles cach
   assert.ok(manifest.host_permissions.includes('https://www.irctc.co.in/*'));
   assert.ok(manifest.permissions.includes('declarativeNetRequest'));
 
-  // Zero inline <script> bodies inside extension/index.html (strict MV3 CSP)
+  // Zero inline <script> bodies inside extension/index.html (strict MV3 CSP) and no webmanifest link
   const extHtml = fs.readFileSync(path.join(extDir, 'index.html'), 'utf8');
   assert.match(extHtml, /\.\/ext-init\.js/);
   assert.match(extHtml, /\.\/demo-bundle\.js/);
   assert.match(extHtml, /\.\/app\.js/);
+  assert.doesNotMatch(extHtml, /rel="manifest"/i);
   const inlineScripts = [...extHtml.matchAll(/<script(?![^>]*\bsrc=)[^>]*>([\s\S]*?)<\/script>/gi)];
   assert.equal(inlineScripts.length, 0);
 

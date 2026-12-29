@@ -112,6 +112,27 @@ function renderRailChartIcon(px, py, size) {
   return [26, 54, 93, 255];
 }
 
+function renderRailChartMaskableIcon(px, py, size) {
+  const nx = (px + 0.5) / size;
+  const ny = (py + 0.5) / size;
+  // Inset icon safely inside the 80% maskable safe zone on solid navy background
+  const sx = (nx - 0.5) / 0.72 + 0.5;
+  const sy = (ny - 0.5) / 0.72 + 0.5;
+  if (sx >= 0 && sx <= 1 && sy >= 0 && sy <= 1) {
+    const [r, g, b, a] = renderRailChartIcon(sx * size - 0.5, sy * size - 0.5, size);
+    if (a === 255) return [r, g, b, 255];
+  }
+  return [26, 54, 93, 255];
+}
+
+function writePwaIcons(targetDir) {
+  fs.mkdirSync(targetDir, { recursive: true });
+  fs.writeFileSync(path.join(targetDir, 'icon192.png'), encodePng(192, renderRailChartIcon));
+  fs.writeFileSync(path.join(targetDir, 'icon512.png'), encodePng(512, renderRailChartIcon));
+  fs.writeFileSync(path.join(targetDir, 'icon512-maskable.png'), encodePng(512, renderRailChartMaskableIcon));
+  fs.writeFileSync(path.join(targetDir, 'apple-touch-icon.png'), encodePng(180, renderRailChartMaskableIcon));
+}
+
 function buildExtension() {
   fs.rmSync(EXT_OUT_DIR, { recursive: true, force: true });
   fs.mkdirSync(path.join(EXT_OUT_DIR, 'icons'), { recursive: true });
@@ -132,9 +153,11 @@ function buildExtension() {
   const bundle = `window.RAILCHART_DEMO = ${JSON.stringify({ trains: DEMO_TRAINS, layouts })};\n`;
   fs.writeFileSync(path.join(EXT_OUT_DIR, 'demo-bundle.js'), bundle, 'utf8');
 
-  // 3. Extension HTML (relative paths, zero inline scripts for strict MV3 CSP)
+  // 3. Extension HTML (relative paths, zero inline scripts, no webmanifest link)
   let html = fs.readFileSync(path.join(PUBLIC_DIR, 'index.html'), 'utf8');
   html = html.replace('href="/styles.css"', 'href="./styles.css"');
+  html = html.replace(/\s*<link rel="manifest"[^>]*>/i, '');
+  html = html.replace(/\s*<link rel="apple-touch-icon"[^>]*>/i, '');
   html = html.replace(
     '<script src="/app.js"></script>',
     '<script src="./ext-init.js"></script>\n  <script src="./demo-bundle.js"></script>\n  <script src="./app.js"></script>'
@@ -174,7 +197,8 @@ function buildExtension() {
 }
 
 if (require.main === module) {
+  writePwaIcons(path.join(PUBLIC_DIR, 'icons'));
   buildExtension();
 }
 
-module.exports = { buildExtension, crc32 };
+module.exports = { buildExtension, writePwaIcons, encodePng, renderRailChartIcon, crc32 };

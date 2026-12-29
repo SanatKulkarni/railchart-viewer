@@ -21,9 +21,13 @@ The extension runs on **your own browser's IP** and uses Manifest V3 `host_permi
 
 Every push to `main` runs `npm test`, builds both the unpacked extension (`./extension`) + downloadable ZIP (`dist/railchart-extension.zip`), and deploys the static demo site to GitHub Pages via `.github/workflows/pages.yml`:
 
-- **Live Demo:** `https://sanatkulkarni.github.io/railchart-viewer/`
+- **Live Demo (Installable PWA):** `https://sanatkulkarni.github.io/railchart-viewer/`
 - **Direct Extension ZIP:** `https://sanatkulkarni.github.io/railchart-viewer/railchart-extension.zip`
-- **Demo Mode** runs 100% client-side (`12952`, `12301`, `22436`). For live charts of all trains, install the browser extension above (or run the local proxy below).
+- **Install on phone:** Open the Live Demo URL in Chrome (Android) or Safari (iOS) → tap **Install app** / **Add to Home Screen** for a full-screen offline-ready app icon.
+- **Important live-data note:** Because a PWA still runs inside a regular browser (without extension `host_permissions`), GitHub Pages cannot fetch `irctc.co.in` directly (CORS) and cloud servers are blocked by Akamai `403`. For live charts on mobile:
+  - **Android (no server):** Install `railchart-extension.zip` inside Kiwi or Lemur Browser.
+  - **Android (Termux + PWA):** Run `node server.js` in Termux and open/install `http://localhost:3000`.
+  - **Demo Mode** (`12952`, `12301`, `22436`) works 100% offline inside the PWA.
 
 ---
 

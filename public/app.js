@@ -1199,6 +1199,17 @@ function init() {
     el('input-station').value = draft?.boardingStation || 'NDLS';
     el('input-date').value = draft?.jDate || formatDateOffset(0);
   }
+
+  if (
+    !IS_EXTENSION &&
+    typeof navigator !== 'undefined' &&
+    'serviceWorker' in navigator &&
+    (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')
+  ) {
+    navigator.serviceWorker.register('./sw.js').catch(() => {
+      // Service worker registration is optional enhancement
+    });
+  }
 }
 
 init();

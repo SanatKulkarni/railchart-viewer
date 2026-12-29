@@ -14,7 +14,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { DEMO_TRAINS, berthCodeFor, buildDemoCoachLayout } = require('../demo-data');
-const { buildExtension, crc32 } = require('./build-extension');
+const { buildExtension, writePwaIcons, crc32 } = require('./build-extension');
 
 const ROOT = path.resolve(__dirname, '..');
 const PUBLIC_DIR = path.join(ROOT, 'public');
@@ -113,6 +113,8 @@ function build() {
   // Rewrite root-relative paths to relative paths for subpath hosting (e.g. /railchart-viewer/)
   let html = fs.readFileSync(path.join(PUBLIC_DIR, 'index.html'), 'utf8');
   html = html.replace('href="/styles.css"', 'href="./styles.css"');
+  html = html.replace('href="/manifest.webmanifest"', 'href="./manifest.webmanifest"');
+  html = html.replace('href="/icons/apple-touch-icon.png"', 'href="./icons/apple-touch-icon.png"');
   html = html.replace(
     '<script src="/app.js"></script>',
     '<script src="./demo-bundle.js"></script>\n  <script src="./app.js"></script>'
@@ -121,6 +123,10 @@ function build() {
 
   fs.copyFileSync(path.join(PUBLIC_DIR, 'styles.css'), path.join(DIST_DIR, 'styles.css'));
   fs.copyFileSync(path.join(PUBLIC_DIR, 'app.js'), path.join(DIST_DIR, 'app.js'));
+  fs.copyFileSync(path.join(PUBLIC_DIR, 'manifest.webmanifest'), path.join(DIST_DIR, 'manifest.webmanifest'));
+  fs.copyFileSync(path.join(PUBLIC_DIR, 'sw.js'), path.join(DIST_DIR, 'sw.js'));
+  writePwaIcons(path.join(PUBLIC_DIR, 'icons'));
+  writePwaIcons(path.join(DIST_DIR, 'icons'));
   fs.writeFileSync(path.join(DIST_DIR, '.nojekyll'), '', 'utf8');
 
   // Build unpacked extension and package downloadable ZIP for GitHub Pages visitors
@@ -129,7 +135,20 @@ function build() {
   fs.writeFileSync(path.join(DIST_DIR, 'railchart-extension.zip'), zipBuf);
 
   // Sanity check that every referenced asset exists in dist/
-  for (const file of ['index.html', 'styles.css', 'app.js', 'demo-bundle.js', 'railchart-extension.zip', '.nojekyll']) {
+  for (const file of [
+    'index.html',
+    'styles.css',
+    'app.js',
+    'demo-bundle.js',
+    'manifest.webmanifest',
+    'sw.js',
+    'icons/icon192.png',
+    'icons/icon512.png',
+    'icons/icon512-maskable.png',
+    'icons/apple-touch-icon.png',
+    'railchart-extension.zip',
+    '.nojekyll'
+  ]) {
     const full = path.join(DIST_DIR, file);
     if (!fs.existsSync(full)) {
       throw new Error(`Expected built asset missing: ${file}`);
